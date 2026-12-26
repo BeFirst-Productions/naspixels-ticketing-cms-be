@@ -32,9 +32,6 @@ export async function appFromEnv() {
     appUrl,
     mail: mailer(),
     push: pusher(process.env, appUrl),
-    // shortcut: until email is connected (no SMTP_HOST), every new login starts with 123456 and must change it at first sign-in;
-    // anyone who knows an invited email can sign in first, so set SMTP_HOST before real customers get logins
-    fixedTempPassword: process.env.SMTP_HOST ? undefined : "123456",
     // without R2 keys (development only), files go to Backend/api/.files
     storage: storage(process.env, { appUrl, secret: jwtSecret, dir: fileURLToPath(new URL("../.files", import.meta.url)) }),
     logger: true,

@@ -67,7 +67,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
-  await noMail.close();
   await pool.end();
 });
 
@@ -327,33 +326,14 @@ describe("a technician's or supervisor's login", () => {
   });
 });
 
-// before email is connected, src/env.ts gives every new login the same temporary password
-const noMail = await buildApp({ ...deps, fixedTempPassword: "123456" });
-describe("a showroom's login, before email is connected", () => {
-  it("starts with 123456, which must be changed at first sign-in", async () => {
-    const to = email("fixed");
-    const post = (url: string, body: object) => noMail.inject({ method: "POST", url, cookies: boss, payload: body, headers: { origin: ORIGIN } });
-    const id = (await post("/api/customers", { companyName: "No mail yet", address: "", notes: "" })).json().id;
-    expect((await post(`/api/customers/${id}/showrooms`, room({ email: to }))).json().invite).toBe("sent");
-    const first = await login(to, "123456");
-    expect(first.json()).toEqual({ role: "customer", scope: "password_change" });
-    expect((await call("GET", "/api/devices", jar(first))).json()).toEqual({ error: "PASSWORD_CHANGE_REQUIRED" });
-    expect((await call("POST", "/api/auth/change-password", jar(first), { current: "123456", next: pw })).json()).toEqual({ role: "customer", scope: "full" });
-    expect((await login(to, "123456")).statusCode).toBe(401);
-    // with email connected (no fixedTempPassword) each login gets its own random one
-    const other = email("random");
-    await addRoom(await company(), room({ email: other }));
-    expect(tempFrom(other)).toMatch(/^[a-zA-Z2-9]{12}$/);
-  });
-});
-
 describe("a showroom's login", () => {
   it("emails a temporary password; the login must change it, then sees only its own showroom's products", async () => {
     const id = await company();
     const ea = email("a");
     const res = await call("POST", `/api/customers/${id}/showrooms`, boss, room({ email: ea }));
     const a = res.json();
-    // the temporary password travels only by email
+    // its own random password, which travels only by email
+    expect(tempFrom(ea)).toMatch(/^[a-zA-Z2-9]{12}$/);
     expect(res.body).not.toContain(tempFrom(ea));
     expect(sent.at(-1)!.text).toContain(`${ORIGIN}/login`);
     const b = await addRoom(id, room({ name: "Showroom B" }));

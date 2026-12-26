@@ -368,7 +368,7 @@ Customer detail ▸ first showroom form, or [Add showroom] once there is one
     ("+ Add new device" first in its dropdown adds to the list on the spot), then its serial number, size and dates.
   The login (app_system, in one transaction; app_system bypasses RLS, so the showroom is first looked up through
        RLS as the signed-in admin or supervisor; only admins add companies, showrooms, technicians and supervisors):
-   1. temp = readable 12-char random (no ambiguous chars); until email is connected (no SMTP_HOST), always 123456
+   1. temp = readable 12-char random (no ambiguous chars)
       (temporary: anyone who knows an invited email could sign in first, so connect email before real customers get logins)
    2. insert users(role='customer', customer_id, showroom_id, email,
                    password_hash=argon2(temp), must_change_password=true,

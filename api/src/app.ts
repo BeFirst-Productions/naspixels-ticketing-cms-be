@@ -20,9 +20,8 @@ import type { Storage } from "./storage.ts";
 
 export type Mail = (to: string, subject: string, text: string) => Promise<void>;
 // db connects as app_rw (every user request, under RLS); sys as app_system (sign-in, passwords, alerts)
-// fixedTempPassword: every new login's temporary password, in place of a random one (src/env.ts sets it until email is connected)
 // push: notifications on the device; without it (no VAPID keys) alerts stay in the app
-export type Deps = { push?: Push; db: Db; sys: Db; jwtSecret: string; appUrl: string; mail: Mail; storage: Storage; logger?: boolean; fixedTempPassword?: string };
+export type Deps = { push?: Push; db: Db; sys: Db; jwtSecret: string; appUrl: string; mail: Mail; storage: Storage; logger?: boolean };
 
 // a limit per signed-in person, for routes that cost money or work; runs after onRequest has set req.user
 export const perUser = (name: string, max: number, timeWindow: string, allowList?: (req: FastifyRequest) => boolean) =>

@@ -63,9 +63,9 @@ export const account = (u: Account) => ({ email: u.email, state: state(u), expir
 
 // a new login's temporary password: it goes out by email only and is never returned to the browser. `send` belongs inside
 // the transaction, so a failed email undoes the login change and the admin can try again
-export const inviter = (app: FastifyInstance, { appUrl, mail, fixedTempPassword }: Deps) => async (tx: Db | Tx, to: string, intro: string) => {
+export const inviter = (app: FastifyInstance, { appUrl, mail }: Deps) => async (tx: Db | Tx, to: string, intro: string) => {
   const [s] = await tx.select({ hours: settings.tempPasswordTtlHours }).from(settings);
-  const temp = fixedTempPassword ?? tempPassword();
+  const temp = tempPassword();
   const expiresAt = new Date(Date.now() + (s?.hours ?? 72) * 3600_000);
   const send = () => mail(to, "Your NAS Pixels service portal login", [
     intro,
