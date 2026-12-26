@@ -1,0 +1,23 @@
+{
+  "name": "nas-pixels-backend",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter api dev",
+    "db:generate": "pnpm --filter @nas/db generate",
+    "db:migrate": "pnpm --filter @nas/db migrate",
+    "db:seed": "pnpm --filter @nas/db seed",
+    "db:first-run": "pnpm --filter @nas/db first-run",
+    "db:test": "pnpm --filter @nas/db test",
+    "db:local": "pnpm --filter @nas/db local",
+    "push:keys": "pnpm --filter api push:keys",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "packageManager": "pnpm@9.15.9",
+  "pnpm": {
+    "overrides": {
+      "exceljs>unzipper": "^0.12.5",
+      "exceljs>uuid": "^11.1.1"
+    }
+  }
+}

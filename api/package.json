@@ -1,0 +1,45 @@
+{
+  "name": "api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../.env src/server.ts",
+    "start": "node --env-file-if-exists=../.env src/server.ts",
+    "test": "vitest run",
+    "push:keys": "node -e \"import('web-push').then((w) => { const k = w.generateVAPIDKeys(); console.log('VAPID_PUBLIC_KEY=' + k.publicKey + '\\nVAPID_PRIVATE_KEY=' + k.privateKey); })\"",
+    "typecheck": "tsc --noEmit",
+    "vercel-build": "esbuild index.ts --bundle --platform=node --format=esm --target=node24 --packages=external --alias:@nas/db=../db/src/index.ts --outfile=app.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
+    "@types/web-push": "^3.6.4",
+    "esbuild": "0.28.2",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1187.0",
+    "@aws-sdk/s3-request-presigner": "^3.1187.0",
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/rate-limit": "^11.3.0",
+    "@nas/db": "workspace:^",
+    "@node-rs/argon2": "^2.2.2",
+    "@vercel/functions": "^3.12.2",
+    "drizzle-orm": "0.45.4",
+    "exceljs": "4.4.0",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "nodemailer": "^10.6.5",
+    "pdfmake": "0.3.16",
+    "pg": "^8",
+    "qrcode": "1.5.4",
+    "web-push": "^4.0.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
