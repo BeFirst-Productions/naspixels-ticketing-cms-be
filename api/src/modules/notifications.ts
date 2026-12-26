@@ -32,8 +32,7 @@ export function notificationRoutes(app: FastifyInstance, { db }: Deps, notify: N
   });
 
   // Server-sent events: "reload ticket X" and "a new alert", never the content itself, which the reload reads under RLS.
-  // The stream ends after 4 minutes and the browser reconnects, so an expired session stops getting nudges, and a host
-  // that cuts functions at 5 minutes (Vercel) never cuts it mid-message.
+  // The stream ends after 4 minutes and the browser reconnects, so an expired session stops getting nudges.
   const streams = new Set<ServerResponse>();
   app.addHook("preClose", async () => { for (const res of streams) res.end(); });
   app.get("/events", (req, reply) => {

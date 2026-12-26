@@ -3,8 +3,5 @@ node_modules/
 !.env.example
 *.tsbuildinfo
 .DS_Store
-.vercel
 db/.pglite/
 api/.files/
-# built on Vercel from api/index.ts (pnpm vercel-build)
-api/app.mjs

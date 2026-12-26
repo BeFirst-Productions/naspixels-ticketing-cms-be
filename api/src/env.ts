@@ -7,9 +7,12 @@ import { pusher } from "./push.ts";
 import { storage } from "./storage.ts";
 
 // pg closes idle connections after 10 s by default, and a new one to Neon costs about a second of handshakes, so keep them 5 minutes.
-// The listener stops a connection the server drops while idle from crashing the process; the pool opens a new one when needed.
-const pool = (connectionString: string) =>
-  new pg.Pool({ connectionString, idleTimeoutMillis: 5 * 60_000, connectionTimeoutMillis: 10_000 }).on("error", (err) => console.error("Idle database connection dropped:", err.message));
+// A connection the server drops must not crash the process: pg-pool only listens for errors while a connection is idle, so each
+// one gets its own listener that also covers it in use. The query fails, and the pool opens a new connection when needed.
+export const pool = (connectionString: string) =>
+  new pg.Pool({ connectionString, idleTimeoutMillis: 5 * 60_000, connectionTimeoutMillis: 10_000 })
+    .on("connect", (client) => client.on("error", (err) => console.error("Database connection dropped:", err.message)))
+    .on("error", () => {}); // idle drops arrive here as well, already logged above
 
 const need = (k: string) => {
   const v = process.env[k];
@@ -17,7 +20,7 @@ const need = (k: string) => {
   return v;
 };
 
-// the app from environment variables: src/server.ts on a long-running host, index.ts on Vercel
+// the app from environment variables (src/server.ts)
 export async function appFromEnv() {
   const jwtSecret = need("JWT_SECRET");
   if (jwtSecret.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");

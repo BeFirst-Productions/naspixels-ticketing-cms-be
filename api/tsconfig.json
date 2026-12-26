@@ -10,5 +10,5 @@
     "verbatimModuleSyntax": true,
     "types": ["node"]
   },
-  "include": ["index.ts", "src", "test", "vitest.config.ts", "../db/test/setup.ts"]
+  "include": ["src", "test", "vitest.config.ts", "../db/test/setup.ts"]
 }

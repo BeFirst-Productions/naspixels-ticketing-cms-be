@@ -145,8 +145,6 @@ One top bar for every role, three white pills on the canvas: the wordmark on the
 | `ModeToggle` | System / Light / Dark radios in Profile. |
 | `MonthBars`, `StackedBar` | the two chart forms (§1 Charts). |
 
-`/kitchen-sink` shows every component in every state.
-
 ## 6. Motion
 - Durations: 120ms (hover, press), 220ms (state changes), 420ms (sheet in). Ease-out `cubic-bezier(0.16, 1, 0.3, 1)`.
 - Animate `transform` and `opacity` only. Never `transition: all`.
