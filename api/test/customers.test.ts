@@ -38,7 +38,8 @@ const tempFrom = (to: string) => sent.findLast((m) => m.to === to)!.text.match(/
 const company = async (over: object = {}) =>
   (await call("POST", "/api/customers", boss, { companyName: "Onboarding test", address: "", notes: "", ...over })).json().id as string;
 const room = (over: object = {}) => ({ name: "Showroom A", address: "", mapUrl: "", contactPerson: "Manager", email: email("room"), ...over });
-const addRoom = async (id: string, body = room()) => (await call("POST", `/api/customers/${id}/showrooms`, boss, body)).json() as { id: string; invite: string };
+const addRoom = async (id: string, body = room()) => (await call("POST", `/api/customers/${id}/showrooms`, boss, body)).json() as { id: string };
+const sendInvite = (id: string, sid: string) => call("POST", `/api/customers/${id}/showrooms/${sid}/account/resend`, admin);
 // the desk's device list; a unit is a list entry put in a showroom
 const addEntry = async (over: object = {}) =>
   (await call("POST", "/api/catalog", admin, { name: "Indoor LED panel", model: "", pixelPitch: "", ...over })).json().id as string;
@@ -78,7 +79,9 @@ describe("onboarding a customer", () => {
     const [ea, eb] = [email("a"), email("b")];
     const a = await addRoom(id, room({ emirate: "Dubai", email: ea }));
     const b = await addRoom(id, room({ name: "Showroom B", mapUrl: "https://maps.example.com/b", email: eb }));
-    expect([a.invite, b.invite]).toEqual(["sent", "sent"]);
+    // saving emails nobody: only the desk's own Send invite does, and only to that showroom
+    expect(sent.filter((m) => m.to === ea || m.to === eb)).toEqual([]);
+    expect((await sendInvite(id, a.id)).json().state).toBe("invited");
     expect(sent.findLast((m) => m.to === ea)!.text).toContain("Showroom A, Onboarding test");
     await addDevice(id, a.id, { warrantyUntil: "2099-01-01", installDate: "" });
     const kiosk = { catalogId: await addEntry({ name: "Lobby kiosk" }), serialNumber: serial(), warrantyUntil: "2000-01-01" };
@@ -87,7 +90,7 @@ describe("onboarding a customer", () => {
     const c = (await call("GET", `/api/customers/${id}`, admin)).json();
     expect(c.showrooms.map((s: { name: string }) => s.name)).toEqual(["Showroom A", "Showroom B"]);
     expect(c.showrooms[0]).toMatchObject({ emirate: "Dubai", mapUrl: null, address: null, account: { state: "invited", email: ea } });
-    expect(c.showrooms[1].account).toMatchObject({ state: "invited", email: eb });
+    expect(c.showrooms[1].account).toMatchObject({ state: "unsent", email: eb });
     const bySerial = Object.fromEntries(c.devices.map((d: { serialNumber: string }) => [d.serialNumber, d]));
     // each unit takes its name from its device list entry, and gets its own QR token
     expect(c.devices.find((d: { showroomId: string }) => d.showroomId === a.id)).toMatchObject({ name: "Indoor LED panel", installDate: null });
@@ -330,8 +333,8 @@ describe("a showroom's login", () => {
   it("emails a temporary password; the login must change it, then sees only its own showroom's products", async () => {
     const id = await company();
     const ea = email("a");
-    const res = await call("POST", `/api/customers/${id}/showrooms`, boss, room({ email: ea }));
-    const a = res.json();
+    const a = await addRoom(id, room({ email: ea }));
+    const res = await sendInvite(id, a.id);
     // its own random password, which travels only by email
     expect(tempFrom(ea)).toMatch(/^[a-zA-Z2-9]{12}$/);
     expect(res.body).not.toContain(tempFrom(ea));
@@ -365,6 +368,7 @@ describe("a showroom's login", () => {
     const id = await company();
     const to = email("resend");
     const { id: sid } = await addRoom(id, room({ email: to }));
+    await sendInvite(id, sid);
     const old = tempFrom(to);
     expect((await call("POST", `/api/customers/${id}/showrooms/${sid}/account/resend`, admin)).statusCode).toBe(200);
     const fresh = tempFrom(to);
@@ -379,6 +383,7 @@ describe("a showroom's login", () => {
     const to = email("toggle");
     const { id: sid } = await addRoom(id, room({ email: to }));
     const base = `/api/customers/${id}/showrooms/${sid}/account`;
+    await sendInvite(id, sid);
     await signedIn(to);
     const session = jar(await login(to));
 
@@ -399,11 +404,12 @@ describe("a showroom's login", () => {
     expect(actions.map((a) => a.action).toSorted()).toEqual(["account_created", "user_deactivated", "user_reactivated"]);
   });
 
-  it("changes the login's email: a new invite goes there, and the old email, password, sessions and reset link stop working", async () => {
+  it("changes the login's email: nothing is sent until the desk sends it, and the old email, password, sessions and reset link stop working", async () => {
     const id = await company();
     const old = email("old");
     const { id: sid } = await addRoom(id, room({ email: old }));
     const base = `/api/customers/${id}/showrooms/${sid}/account`;
+    await sendInvite(id, sid);
     const session = await signedIn(old);
     await call("POST", "/api/auth/forgot-password", {}, { email: old });
     const token = sent.findLast((m) => m.to === old)!.text.match(/\/reset-password\/([\w-]+)/)![1];
@@ -413,15 +419,16 @@ describe("a showroom's login", () => {
     expect((await call("POST", `${base}/email`, admin, { email: old.toUpperCase() })).json()).toEqual({ error: "SAME_EMAIL" });
     expect((await call("POST", `${base}/email`, admin, { email: taken })).json()).toEqual({ error: "EMAIL_TAKEN" });
     expect((await call("POST", `${base}/email`, admin, { email: "not an email" })).statusCode).toBe(400);
-    // the email to the new address failed, so nothing changed
-    expect((await call("POST", `${base}/email`, admin, { email: email("bounce") })).json()).toEqual({ error: "MAIL_FAILED" });
+    // none of those changed anything
     expect((await login(old)).statusCode).toBe(200);
 
     const fresh = email("new");
-    expect((await call("POST", `${base}/email`, admin, { email: fresh })).json()).toMatchObject({ state: "invited" });
+    expect((await call("POST", `${base}/email`, admin, { email: fresh })).json()).toEqual({ state: "unsent" });
+    expect(sent.some((m) => m.to === fresh)).toBe(false);
     expect((await login(old)).json()).toEqual({ error: "EMAIL_NOT_FOUND" });
     expect((await call("POST", "/api/auth/refresh", session)).statusCode).toBe(401);
     expect((await call("POST", "/api/auth/reset-password", {}, { token, password: "taken over by the old address" })).json()).toEqual({ error: "INVALID_TOKEN" });
+    expect((await sendInvite(id, sid)).statusCode).toBe(200);
     expect((await login(fresh, tempFrom(fresh))).json()).toEqual({ role: "customer", scope: "password_change" });
     expect((await call("GET", `/api/customers/${id}`, admin)).json().showrooms[0].account).toMatchObject({ email: fresh, state: "invited" });
 
@@ -429,18 +436,20 @@ describe("a showroom's login", () => {
     expect((await call("POST", `${base}/email`, admin, { email: email("later") })).json()).toEqual({ error: "ACCOUNT_INACTIVE" });
   });
 
-  it("keeps the showroom when the invite email can't be sent, and sends it later", async () => {
+  it("stays unsent when the invite email fails, and a showroom without a login gets one, also unsent", async () => {
     const id = await company();
-    const res = await call("POST", `/api/customers/${id}/showrooms`, boss, room({ email: email("bounce") }));
-    expect([res.statusCode, res.json().invite]).toEqual([200, "failed"]);
-    const sid = res.json().id;
-    expect(await db.$count(users, eq(users.showroomId, sid))).toBe(0);
-    expect((await call("GET", `/api/customers/${id}`, admin)).json().showrooms[0].account).toBeNull();
-    // sending again with an address that works makes the login
-    const bounced = await call("POST", `/api/customers/${id}/showrooms/${sid}/account`, admin, { email: email("bounce") });
+    const { id: sid } = await addRoom(id, room({ email: email("bounce") }));
+    const account = async () => (await call("GET", `/api/customers/${id}`, admin)).json().showrooms[0].account;
+    const bounced = await sendInvite(id, sid);
     expect([bounced.statusCode, bounced.json()]).toEqual([502, { error: "MAIL_FAILED" }]);
-    const ok = await call("POST", `/api/customers/${id}/showrooms/${sid}/account`, admin, { email: email("works") });
-    expect(ok.json().state).toBe("invited");
+    expect((await account()).state).toBe("unsent");
+
+    await db.delete(users).where(eq(users.showroomId, sid));
+    expect(await account()).toBeNull();
+    const to = email("works");
+    expect((await call("POST", `/api/customers/${id}/showrooms/${sid}/account`, admin, { email: to })).json()).toEqual({ state: "unsent" });
+    expect(sent.some((m) => m.to === to)).toBe(false);
+    expect((await sendInvite(id, sid)).json().state).toBe("invited");
   });
 
   it("refuses an email another login already uses, and then saves no showroom", async () => {

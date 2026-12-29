@@ -223,7 +223,7 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   ...stamps,
 }, (t) => [index().on(t.userId)]);
 
-// append-only: non-ticket actions (account_created, invite_resent, user_deactivated, settings_changed, …)
+// append-only: non-ticket actions (account_created, invite_sent, invite_resent, user_deactivated, settings_changed, …)
 export const auditLog = pgTable("audit_log", {
   id: id(),
   actorId: uuid().references(() => users.id),

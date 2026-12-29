@@ -4,7 +4,7 @@ Written 25 Dec 2026 from a read of the code; the code items were built on 26 Dec
 
 ## 1. Must be done before any real customer signs in
 
-- [x] **Decide: the host** (26 Dec 2026). A Hostinger VPS in Indonesia at `crm.naspixels.com`. Another developer sets it up; `HANDOVER.md` says what the apps need.
+- [x] **Decide: the host** (26 Dec 2026). A Hostinger VPS in Indonesia at `ticket.naspixels.com`. Another developer sets it up; `HANDOVER.md` says what the apps need.
 - [ ] **Set up: email,** used only for invites and password resets, a few a week. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`, and don't set `MAIL=log`. Without `SMTP_HOST` the API refuses to start in production; in development, emails and the temporary passwords in them are printed in its console (`api/src/mail.ts`).
 - [ ] **Set up: SPF, DKIM and DMARC** for the sending domain, then send an invite and a password reset to Gmail and Outlook and check they reach the inbox.
 - [x] **Build: a first-run script** (26 Dec 2026). On an empty, migrated database, in `Backend`: `DATABASE_URL_MIGRATE=<owner address> pnpm db:first-run admin@company.com "Full Name"`. It creates one admin, the settings row and the complaint categories, shows the temporary password once, and refuses a database that already has users.
@@ -32,7 +32,7 @@ Written 25 Dec 2026 from a read of the code; the code items were built on 26 Dec
 - [ ] Node 24 and pnpm 9.15.9.
 - [ ] A web server in front (Nginx or similar) with HTTPS, set up as `HANDOVER.md` says.
 - [ ] Both apps start again after a crash or reboot. The API runs as **one process**: live updates and rate limits live in its memory.
-- [ ] `APP_URL` is exactly `https://crm.naspixels.com`; any other value makes the API refuse every save.
+- [ ] `APP_URL` is exactly `https://ticket.naspixels.com`; any other value makes the API refuse every save.
 - [ ] R2 CORS on `nas-crm-prod` allows that address.
 - [x] **Build: a health address** (26 Dec 2026): `GET /api/health` answers 200, or 503 when the database is out of reach. Each check wakes the Neon database, so a check every minute keeps it running (and billed).
 - [x] **Build: a clean shutdown** (26 Dec 2026): requests under way and their notifications get up to 10 s. Allow the API 12 s to stop.

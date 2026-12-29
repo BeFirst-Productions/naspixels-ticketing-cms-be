@@ -2,7 +2,7 @@
 
 For the developer who puts NAS Pixels live. How to host it is your choice; this lists what the two apps need.
 
-**The apps.** Two private repositories: `Backend` (Node API: Fastify, TypeScript run directly by Node) and `Frontend` (Next.js). Node 24 and pnpm 9.15.9. The server is a Hostinger VPS in Indonesia; the live address is `https://crm.naspixels.com`.
+**The apps.** Two private repositories: `Backend` (Node API: Fastify, TypeScript run directly by Node) and `Frontend` (Next.js). Node 24 and pnpm 9.15.9. The server is a Hostinger VPS in Indonesia; the live address is `https://ticket.naspixels.com`.
 
 | | Install and build | Start | Port |
 |---|---|---|---|
@@ -13,10 +13,10 @@ For the developer who puts NAS Pixels live. How to host it is your choice; this 
 
 **What has to be right**
 
-- One address for both: the web server sends `/api/` to the API and everything else to the website, over HTTPS, with HTTP redirected. If the API isn't at `http://127.0.0.1:4000`, set `API_URL` for the website, when building and when running.
+- One address for both: the web server sends `/api/` to the API and everything else to the website, over HTTPS, with HTTP redirected. If the API isn't at `http://127.0.0.1:4000`, set `API_URL` for the website, when building and when running. No `/` at the end of it: with one, every request answers `UNAUTHENTICATED`. Build again after changing it.
 - The web server passes `Host` and `X-Forwarded-Proto`, and sets `X-Forwarded-For` to the visitor's address, replacing what the visitor sent: sign-in limits count by it. The API trusts it only from the same machine.
 - `/api/events` is a long-lived stream (server-sent events, a ping every 25 s): no buffering there. Use HTTP/2, or a person with six open tabs finds the seventh stuck.
-- `APP_URL` is exactly `https://crm.naspixels.com`, with no `/` at the end. Any other value makes the API refuse every save.
+- `APP_URL` is exactly `https://ticket.naspixels.com`, with no `/` at the end. Any other value makes the API refuse every save.
 - `JWT_SECRET` is the same in both apps.
 - Run the API as **one process**, not a cluster: live updates and rate limits live in its memory. Restart it after a crash or reboot, and give it 12 s to stop.
 - Keep the `VAPID_*` pair. A new one switches off notifications on everyone's devices.

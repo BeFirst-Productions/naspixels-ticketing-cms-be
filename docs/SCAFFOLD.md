@@ -7,7 +7,7 @@ Source: *BEFIRST CRM Proposal for NAS Pixels* (8 Dec 2026). The proposal names M
 | Area | Requirement |
 |---|---|
 | Roles | Admin, Supervisor, Technician, Customer (a company; each of its showrooms has its own login). One site, routes gated by role. Admin and Supervisor share the desk; only an Admin adds companies, showrooms, technicians and supervisors, manages other admins and supervisors, and reads the audit log. |
-| Customer onboarding | Admin creates the company (name and address), then adds each showroom with its login email. Saving a showroom emails that login a temporary password; the login must set a new password on first sign-in and sees only its own showroom. LED devices are added under each showroom. |
+| Customer onboarding | Admin creates the company (name and address), then adds each showroom with its login email. Saving a showroom sends nothing (at the owner's request, 29 Dec 2026): the desk presses Send invite, which emails that login a temporary password. The login must set a new password on first sign-in and sees only its own showroom. LED devices are added under each showroom. |
 | Customer portal | List of their products. Product detail with service history and **Report an issue**. Live ticket tracking. |
 | Admin desk | Incoming tickets. Validate, set priority, assign or reassign a technician, reopen, review reports. |
 | Technician desk | Assigned jobs with full customer, showroom and device details. Accept, start, hold or resolve. Before/after photos. Visit log. |
@@ -18,7 +18,7 @@ Source: *BEFIRST CRM Proposal for NAS Pixels* (8 Dec 2026). The proposal names M
 ## 1. Architecture
 
 ```
-                    crm.naspixels.com  (one origin → first-party cookies)
+                    ticket.naspixels.com  (one origin → first-party cookies)
                                │
                           ┌── Nginx ──┐
              /  ──────────┤           ├────────── /api/*
@@ -368,24 +368,26 @@ Customer detail ▸ first showroom form, or [Add showroom] once there is one
     ("+ Add new device" first in its dropdown adds to the list on the spot), then its serial number, size and dates.
   The login (app_system, in one transaction; app_system bypasses RLS, so the showroom is first looked up through
        RLS as the signed-in admin or supervisor; only admins add companies, showrooms, technicians and supervisors):
-   1. temp = readable 12-char random (no ambiguous chars)
-      (temporary: anyone who knows an invited email could sign in first, so connect email before real customers get logins)
+   1. a random password nobody is told, and no expiry: that is the "unsent" state
    2. insert users(role='customer', customer_id, showroom_id, email,
-                   password_hash=argon2(temp), must_change_password=true,
-                   temp_password_expires_at = now() + settings.temp_password_ttl_hours)
+                   password_hash=argon2(random), must_change_password=true,
+                   temp_password_expires_at = null)
    3. audit_log row "account_created" (actor = admin)
-   4. email "Your NAS Pixels service portal login":
-      login URL, email, temporary password, expiry time
-  If that email fails, the showroom stays without a login ({ invite: "failed" }), its panel shows "No login",
-  and its Login sheet sends the invite again (POST /customers/:id/showrooms/:sid/account {email}).
+   No email goes out. The panel shows "Invite not sent" and a [Send invite] button.
+  Send invite, and Resend invite (POST …/account/resend), the only things that email a customer their login:
+   1. temp = readable 12-char random (no ambiguous chars), expiring after settings.temp_password_ttl_hours
+   2. audit_log row "invite_sent"
+   3. email "Your NAS Pixels service portal login": login URL, email, temporary password, expiry time
+  A showroom without a login (from before logins were per showroom) gets one, unsent, from its Login sheet
+  (POST /customers/:id/showrooms/:sid/account {email}).
   UI: each showroom's panel shows its login email and chip ("Invite sent", with the expiry); its Login sheet has
       [Resend invite] [Change email] [Deactivate]. Deleting a showroom (only one with no devices or tickets) deletes its login too.
   Change email (POST …/account/email {email}): for a mistyped address or a new person at the showroom. The login starts
-      again as an invite to the new address; its old password, sessions and unused reset links stop working.
+      again, unsent, with the new address (press Send invite); its old password, sessions and unused reset links stop working.
       Same address: 409 SAME_EMAIL; one in use: 409 EMAIL_TAKEN; a deactivated login: 409 ACCOUNT_INACTIVE.
       (Resend regenerates the temp password; the old one, and any session it opened, stop working.
        Only before the first password change: after that it answers ALREADY_ACTIVE, and the customer uses Forgot password.)
-  The email goes out inside the transaction: if it fails (502 MAIL_FAILED), no login is made and the admin tries again.
+  The email goes out inside the transaction: if it fails (502 MAIL_FAILED), the login stays as it was and the desk tries again.
   Deactivate ends every session; Reactivate does not revive them.
 
 Customer signs in with the temp password
@@ -400,7 +402,7 @@ Customer signs in with the temp password
 Expired temp password → "Your invite expired, ask NAS Pixels to resend it."
 ```
 
-Technicians, supervisors and admins created by an admin use the same invite and forced-change flow. **Forgot password** emails a single-use reset token (hashed, 30 min).
+Technicians, supervisors and admins created by an admin use the same invite and forced-change flow, except that adding a technician or supervisor emails the invite straight away. **Forgot password** emails a single-use reset token (hashed, 30 min).
 
 ## 6. Ticket lifecycle (shared state machine)
 
@@ -501,7 +503,7 @@ Built as `GET /api/reports/:name` (staff only): `summary`, `by-month`, `pending-
 
 | Concern | Implementation |
 |---|---|
-| Installable | `app/manifest.ts` (display `standalone`, the light paper colour, icons 192/512/maskable in `public/icons`, `app/apple-icon.png`, `app/icon.png`). A small hand-written worker, `public/sw.js`, instead of Serwist: pages and `/api` always go to the network (no stale tickets), built `/_next/static` files are kept after first use, and a page with no network opens `public/offline.html`. Registered in production only; a dev build removes one left on the same address. Install: Chrome's own prompt behind an Install button, and on iPhone and iPad a line saying where Add to Home Screen is; a banner on customer and technician screens until dismissed, and always on the profile page. The icons are the text wordmark until the logo file arrives. |
+| Installable | `app/manifest.ts` (display `standalone`, the light paper colour, icons 192/512/maskable in `public/icons`, `app/apple-icon.png`, `app/icon.png`). A small hand-written worker, `public/sw.js`, instead of Serwist: pages and `/api` always go to the network (no stale tickets), built `/_next/static` files are kept after first use, and a page with no network opens `public/offline.html`. Registered in production only; a dev build removes one left on the same address. Install: Chrome's own prompt behind an Install button, and on iPhone and iPad a line saying where Add to Home Screen is; a dialog on phones (Cancel or Add) on the dashboard after each sign-in until added, a banner on customer and technician screens on a computer until dismissed, and always on the profile page. The icons are the text wordmark until the logo file arrives. |
 | Layout | `<768px`: top app bar + **bottom tab bar** with 4 tabs for every role. Customer and technician: top bar with links from 768px. Admin: tabs until 1024px, then a 240px dark sidebar. No icon rail. See DESIGN.md §4. |
 | Tabs per role | **Customer:** Home · Products · Tickets · Profile. **Technician:** Jobs · Schedule · Profile. **Admin:** Dashboard · Tickets · Companies · More. Alerts is the bell at the top right; while the tabs show, the bell is the top bar's only icon. |
 | Dialogs | One `Sheet` on the native `<dialog>`: bottom sheet on mobile, centred from 768px. No vaul. |
@@ -578,7 +580,7 @@ Every handler follows the same pattern: `zod parse → rbac guard → withUser(t
 
 | # | Days | Step | Done when |
 |---|---|---|---|
-| **0** | 1 | Monorepo setup (pnpm, Turborepo, TS strict, ESLint/Prettier, Husky). Neon project with `main` + `dev` branches. R2 buckets + API token. `.env.example`. | `pnpm dev` runs web on :3000 and API on :4000 behind a local proxy. **Neon done** (9 Dec 2026): project `nas-pixels-crm` (`cool-hall-43547346`) on Postgres 17 in Frankfurt (`aws-eu-central-1`, Neon has no Middle East region; put the Hostinger VPS in Germany next to it). Branches: `main` (empty until deploy, step 13), `dev` (migrated and seeded; `.env` points here) and `test` (migrated, no seed; `TEST_DATABASE_URL`). The app roles' passwords are set on `dev` only. **R2 buckets done** (9 Dec 2026): `nas-crm-dev` (uploads from `http://localhost:3100`) and `nas-crm-prod` (from `https://crm.naspixels.com`), private, CORS `PUT` with `Content-Type` only. Use one R2 API token per bucket: the dev machine gets only the `nas-crm-dev` one (in `.env`); create the prod token at deploy (step 13). **Both moved to new accounts on 26 Dec 2026:** Neon project `nas-pixels-dev` (Singapore, Postgres 18), and `nas-crm-dev` / `nas-crm-prod` in a new Cloudflare account. The old Neon project named above, its `test` branch included, is no longer used here; tests run on PGlite. The live database is `nas-pixels-prod`, also in Singapore, near the Hostinger VPS in Indonesia. Checked end to end: a complaint with three phone photos went browser → R2 → ticket page in 6.9 s. |
+| **0** | 1 | Monorepo setup (pnpm, Turborepo, TS strict, ESLint/Prettier, Husky). Neon project with `main` + `dev` branches. R2 buckets + API token. `.env.example`. | `pnpm dev` runs web on :3000 and API on :4000 behind a local proxy. **Neon done** (9 Dec 2026): project `nas-pixels-crm` (`cool-hall-43547346`) on Postgres 17 in Frankfurt (`aws-eu-central-1`, Neon has no Middle East region; put the Hostinger VPS in Germany next to it). Branches: `main` (empty until deploy, step 13), `dev` (migrated and seeded; `.env` points here) and `test` (migrated, no seed; `TEST_DATABASE_URL`). The app roles' passwords are set on `dev` only. **R2 buckets done** (9 Dec 2026): `nas-crm-dev` (uploads from `http://localhost:3100`) and `nas-crm-prod` (from `https://ticket.naspixels.com`), private, CORS `PUT` with `Content-Type` only. Use one R2 API token per bucket: the dev machine gets only the `nas-crm-dev` one (in `.env`); create the prod token at deploy (step 13). **Both moved to new accounts on 26 Dec 2026:** Neon project `nas-pixels-dev` (Singapore, Postgres 18), and `nas-crm-dev` / `nas-crm-prod` in a new Cloudflare account. The old Neon project named above, its `test` branch included, is no longer used here; tests run on PGlite. The live database is `nas-pixels-prod`, also in Singapore, near the Hostinger VPS in Indonesia. Checked end to end: a complaint with three phone photos went browser → R2 → ticket page in 6.9 s. |
 | **1** | 1–3 | **Design system.** Tokens in Tailwind v4 `@theme` (done, `Frontend/app/globals.css`). Shell (sidebar/top bar/bottom tabs), PageHeader, StatusBadge, PriorityChip, Stepper, Sheet, TicketList, EmptyState, skeletons, PhotoPicker, PendingForm (done, `Frontend/components`). Build a `/kitchen-sink` page. | Every component renders correctly at 375 / 768 / 1280px in light and dark. |
 | **2** | 4–5 | **Database.** Drizzle schema, migrations, sequence, indexes, seed (1 admin, 1 supervisor, 3 techs, 2 customers with showrooms/devices, 30 tickets). | `pnpm db:migrate && pnpm db:seed` works on a fresh Neon branch. **Done** against a local PGlite (Postgres 17 over the wire protocol), and on the Neon `dev` branch. Seed needs `DATABASE_URL_MIGRATE` and `SEED_PASSWORD` (see `.env.example`) and refuses a database that already has users. |
 | **3** | 5–6 | **RLS.** Roles, helper functions, policies, guard trigger, `withUser()`. Write the full RLS test suite. | All cross-tenant tests (negative and positive) are green in CI. **Done** locally: 19 tests green with `pnpm db:test`, on PGlite and on a migrated and seeded database. Also green on the Neon `test` branch (and the 30 API tests). Not in CI yet (no repository or CI yet). |
@@ -591,7 +593,7 @@ Every handler follows the same pattern: `zod parse → rbac guard → withUser(t
 | **10** | 18–19 | **Dashboard + reports.** Aggregate queries, dashboard widgets, reports page, xlsx/pdf export, QR label download. | Dashboard numbers match SQL spot-checks. Exports open correctly in Excel and as PDF. **Done** against Neon `dev`: every dashboard number (25 open, 8 unassigned, 8 past SLA, 11 done; by priority, month and technician) matched a direct SQL count; 5 new API tests (47 in all) check the reports add up to SQL for one customer, the filters, staff-only access, that the workbook reads back and the PDF is a PDF, and the QR routes. In a browser: the reports page with its filters and both downloads, the QR label sheet, and a scan as the customer (own label: the report form; another company's: a message; signed out: sign-in first). The PDF and the label were checked as rendered pages. Not built: charts on the reports page (tables, with the charts on the dashboard), a total row, Arabic text in PDFs. Exports were checked by reading them back, not opened in Microsoft Excel itself. |
 | **11** | 20–21 | **PWA + polish.** Manifest, icons, service worker, offline page, install prompt, safe areas, empty/error/loading states, accessibility pass (keyboard, contrast, labels). | Lighthouse PWA installable. Accessibility score ≥ 95 on main screens. Tested on iOS Safari + Android Chrome. **Done** on the production build: Lighthouse 12 (phone) scores 100 for accessibility and 100 for best practices on all 21 signed-in main screens of the three roles, sign-in and forgot-password. Chrome reports no installability errors (a normal profile; an incognito one is never installable); the worker serves `offline.html` with the network off, and Try again returns to the page. Keyboard: skip link first, focus rings everywhere, a dialog keeps focus and Escape returns it. Error screens (`error.tsx`, inside each area's shell) and not-found screens were checked by stopping the API. iOS was checked as an iPhone-shaped Chromium, not on a real iPhone or Android phone: those need the HTTPS site (step 13), since a phone on the office network sees plain http and gets no service worker or install. |
 | **12** | 21–22 | **Testing.** Vitest (machine, services), RLS suite, Playwright E2E for the 3 golden paths (onboard → complain → assign → resolve → close). | CI green. No P1 bugs. **Done.** Run before each release: `pnpm typecheck` and `pnpm test` in `Backend`; `pnpm typecheck`, `pnpm lint` and `pnpm build` in `Frontend`. `pnpm e2e` in `Frontend` needs both folders side by side. **State machine:** `Backend/api/test/machine.test.ts` checks `next()` against every row of §6 for each role, with the reopen window and closure approval. **Services:** the API suites (auth, customers, tickets with photos, notifications, the live stream, reports, QR): 54 tests. **RLS:** 22 tests, now with alerts, settings, sessions and password tokens. **Golden paths:** `Frontend/e2e/golden-paths.spec.ts` in Chrome: the desk onboards a customer, who signs in with the emailed temporary password and sets their own; the customer reports a fault with a photo and the desk assigns it, while the customer's page follows live; the technician accepts, starts and resolves with an after photo, and the customer confirms and rates. They run against a throwaway stack (`Backend/api/test/e2e-server.ts`: in-memory database with the seed, mail to a file, files in a temp folder; a production build on :3300), beside `pnpm dev`. All green locally, on PGlite and (unit suites) on the Neon test branch; GitHub runs it once the repository is there (step 13). The tests found no app bug. PGlite's socket server mixes up requests that arrive on several connections at once, so the tests use one connection; `pnpm db:local` has the same limit with the API's pool. |
-| **13** | 22–23 | **Deploy + handover.** Hostinger VPS (Ubuntu, Node 24, systemd, Nginx, Let's Encrypt), deployed by hand (no GitHub Actions), Neon prod branch, nightly `pg_dump` → R2 backup, error logging (pino → file + optional Sentry), admin training, user guide. | Production at `crm.naspixels.com`. Backup restore tested once. Handover doc signed. |
+| **13** | 22–23 | **Deploy + handover.** Hostinger VPS (Ubuntu, Node 24, systemd, Nginx, Let's Encrypt), deployed by hand (no GitHub Actions), Neon prod branch, nightly `pg_dump` → R2 backup, error logging (pino → file + optional Sentry), admin training, user guide. | Production at `ticket.naspixels.com`. Backup restore tested once. Handover doc signed. |
 
 **12 Dec 2026:** SLA (due times, overdue alerts, the SLA check and its Vercel cron, the SLA settings and report columns) and escalation were removed at the client's request: `migrations/0003_drop_sla_and_escalation.sql`. The step 7, 9 and 10 rows record what was built then. Past escalations stay in each ticket's history.
 
@@ -613,12 +615,12 @@ DATABASE_URL_SYSTEM=postgres://app_system:***@ep-xxx-pooler.../neondb?sslmode=re
 DATABASE_URL_MIGRATE=postgres://neondb_owner:***@ep-xxx.../neondb?sslmode=require   # direct, not pooled
 TEST_DATABASE_URL=          # optional: a throwaway Neon branch's owner URL for pnpm db:test (default: in-memory PGlite)
 JWT_SECRET=                 # 64+ random bytes
-APP_URL=https://crm.naspixels.com
+APP_URL=https://ticket.naspixels.com
 R2_ACCOUNT_ID=  R2_ACCESS_KEY_ID=  R2_SECRET_ACCESS_KEY=  R2_BUCKET=nas-crm-prod
 VAPID_PUBLIC_KEY=  VAPID_PRIVATE_KEY=   # device notifications (§8)
 SMTP_HOST=  SMTP_PORT=465  SMTP_USER=  SMTP_PASS=  MAIL_FROM="NAS Pixels Service <service@naspixels.com>"
 # Frontend
-NEXT_PUBLIC_APP_URL=https://crm.naspixels.com
+NEXT_PUBLIC_APP_URL=https://ticket.naspixels.com
 JWT_SECRET=                 # same value, used by proxy.ts to verify only
 API_URL=http://127.0.0.1:4000  # where next.config rewrites /api in development (Nginx does it in production)
 ```

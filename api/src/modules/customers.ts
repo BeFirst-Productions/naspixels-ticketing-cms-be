@@ -26,7 +26,7 @@ const Showroom = z.object({
   name: z.string().trim().min(1, "Name the showroom.").max(200),
   address: text(500), city: text(100), emirate: text(100), mapUrl: link, contactPerson: text(), contactPhone: text(40),
 });
-// the showroom's login email: its invite goes here
+// the showroom's login email: its invite goes here, when the desk sends it
 const Login = z.object({ email: z.email("Enter an email like name@company.ae.").max(254) });
 // an entry in the desk's device list (the Devices page)
 const CatalogItem = z.object({
@@ -53,7 +53,7 @@ const dubai = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle:
 
 type Account = { email: string; isActive: boolean; mustChangePassword: boolean; tempPasswordExpiresAt: Date | null; lastLoginAt: Date | null };
 const state = (u: Account) =>
-  !u.isActive ? "deactivated" : !u.mustChangePassword ? "active" : u.tempPasswordExpiresAt && u.tempPasswordExpiresAt < new Date() ? "expired" : "invited";
+  !u.isActive ? "deactivated" : !u.mustChangePassword ? "active" : !u.tempPasswordExpiresAt ? "unsent" : u.tempPasswordExpiresAt < new Date() ? "expired" : "invited";
 export const accountCols = {
   email: users.email, isActive: users.isActive, mustChangePassword: users.mustChangePassword,
   tempPasswordExpiresAt: users.tempPasswordExpiresAt, lastLoginAt: users.lastLoginAt,
@@ -74,6 +74,9 @@ export const inviter = (app: FastifyInstance, { appUrl, mail }: Deps) => async (
   ].join("\n")).catch((err) => { app.log.error(err); throw fail(502, "MAIL_FAILED"); });
   return { passwordHash: await hash(temp), expiresAt, send };
 };
+
+// a login whose invite nobody has sent yet: a password no one knows, and no expiry, which is what makes it "unsent"
+const unsent = async () => ({ passwordHash: await hash(tempPassword()), mustChangePassword: true, tempPasswordExpiresAt: null });
 
 const signOutEverywhere = async (tx: Tx, userId: string) => {
   await tx.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
@@ -124,18 +127,16 @@ export function customerRoutes(app: FastifyInstance, deps: Deps) {
   const audit = (tx: Tx, actorId: string, action: string, userId: string, customerId: string, showroomId: string) =>
     tx.insert(auditLog).values({ actorId, action, entity: "user", entityId: userId, meta: { customerId, showroomId } });
 
-  // one login per showroom; a used email answers 409 EMAIL_TAKEN through the unique constraint
+  // sends nothing: the desk sends the invite itself (…/account/resend). One login per showroom; a used email answers 409 EMAIL_TAKEN through the unique constraint
   const createLogin = (req: FastifyRequest, id: string, sid: string, email: string, room: Awaited<ReturnType<typeof showroomFor>>) =>
     sys.transaction(async (tx) => {
       if (await tx.$count(users, eq(users.showroomId, sid))) throw fail(409, "ACCOUNT_EXISTS");
-      const { passwordHash, expiresAt, send } = await invite(tx, email, room);
       const [u] = await tx.insert(users).values({
         role: "customer", customerId: id, showroomId: sid, email, fullName: room.contactPerson ?? room.name,
-        passwordHash, mustChangePassword: true, tempPasswordExpiresAt: expiresAt,
+        ...(await unsent()),
       }).returning({ id: users.id });
       await audit(tx, req.user!.id, "account_created", u.id, id, sid);
-      await send();
-      return { state: "invited" as const, expiresAt };
+      return { state: "unsent" };
     });
 
   // ── customers ──
@@ -178,8 +179,7 @@ export function customerRoutes(app: FastifyInstance, deps: Deps) {
 
   // ── showrooms ──
   // adding one is for admins only, like a company (RLS, migrations/0009)
-  // the showroom and its login together: the invite goes out when it's saved. A taken email stops both; a failed
-  // email keeps the showroom without a login ({ invite: "failed" }), and its panel offers to send the invite again.
+  // the showroom and its login together, with no email: the desk sends the invite when it's ready. A taken email stops both.
   app.post("/customers/:id/showrooms", async (req) => {
     const { id } = Params.parse(req.params);
     const { email, ...s } = Showroom.extend(Login.shape).parse(req.body);
@@ -188,13 +188,8 @@ export function customerRoutes(app: FastifyInstance, deps: Deps) {
       if (!(await tx.$count(customers, eq(customers.id, id)))) throw fail(404, "NOT_FOUND");
       return (await tx.insert(showrooms).values({ ...s, customerId: id }).returning({ id: showrooms.id }))[0];
     });
-    try {
-      await createLogin(req, id, row.id, email, await showroomFor(req, id, row.id));
-      return { ...row, invite: "sent" };
-    } catch (err) {
-      if ((err as Error).message !== "MAIL_FAILED") throw err;
-      return { ...row, invite: "failed" };
-    }
+    await createLogin(req, id, row.id, email, await showroomFor(req, id, row.id));
+    return row;
   });
 
   app.patch("/customers/:id/showrooms/:sid", (req) => {
@@ -321,46 +316,45 @@ export function customerRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   // ── the showroom's login ──
-  // for a showroom without one: added before logins were per showroom, or its invite email failed
+  // for a showroom without one: added before logins were per showroom
   app.post("/customers/:id/showrooms/:sid/account", async (req) => {
     const { id, sid } = Params.parse(req.params);
     const { email } = Login.parse(req.body);
     return createLogin(req, id, sid!, email, await showroomFor(req, id, sid!));
   });
 
-  // a new temporary password; the old one, and any session it opened, stop working
+  // the only thing that emails a customer their login, the first time and again: a new temporary password; the old one,
+  // and any session it opened, stop working
   app.post("/customers/:id/showrooms/:sid/account/resend", async (req) => {
     const { id, sid } = Params.parse(req.params);
     const room = await showroomFor(req, id, sid!);
     return sys.transaction(async (tx) => {
       const { id: userId, expiresAt, send } = await resendInvite(tx, and(eq(users.showroomId, sid!), eq(users.role, "customer")), (u) => invite(tx, u.email, room));
-      await audit(tx, req.user!.id, "invite_resent", userId, id, sid!);
+      await audit(tx, req.user!.id, "invite_sent", userId, id, sid!);
       await send();
       return { state: "invited", expiresAt };
     });
   });
 
-  // a mistyped email, or a new person at the showroom: the login starts again as an invite to the new address,
+  // a mistyped email, or a new person at the showroom: the login starts again with the new address, unsent,
   // so the old password, its sessions and any unused reset link stop working
   app.post("/customers/:id/showrooms/:sid/account/email", async (req) => {
     const { id, sid } = Params.parse(req.params);
     const { email } = Login.parse(req.body);
-    const room = await showroomFor(req, id, sid!);
+    await showroomFor(req, id, sid!);
     return sys.transaction(async (tx) => {
       const [u] = await tx.select({ id: users.id, email: users.email, isActive: users.isActive })
         .from(users).where(and(eq(users.showroomId, sid!), eq(users.role, "customer")));
       if (!u) throw fail(404, "NO_ACCOUNT");
       if (!u.isActive) throw fail(409, "ACCOUNT_INACTIVE");
       if (u.email.toLowerCase() === email.toLowerCase()) throw fail(409, "SAME_EMAIL");
-      const { passwordHash, expiresAt, send } = await invite(tx, email, room);
       // an email in use trips users_email_unique: 409 EMAIL_TAKEN
-      await tx.update(users).set({ email, passwordHash, mustChangePassword: true, tempPasswordExpiresAt: expiresAt, failedLogins: 0, lockedUntil: null })
+      await tx.update(users).set({ email, ...(await unsent()), failedLogins: 0, lockedUntil: null })
         .where(eq(users.id, u.id));
       await signOutEverywhere(tx, u.id);
       await tx.update(passwordTokens).set({ usedAt: new Date() }).where(and(eq(passwordTokens.userId, u.id), isNull(passwordTokens.usedAt)));
       await audit(tx, req.user!.id, "login_email_changed", u.id, id, sid!);
-      await send();
-      return { state: "invited", expiresAt };
+      return { state: "unsent" };
     });
   });
 
