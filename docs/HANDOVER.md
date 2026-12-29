@@ -31,3 +31,13 @@ For the developer who puts NAS Pixels live. How to host it is your choice; this 
 **Check it works.** `GET /api/health` answers `{"ok":true}`, or 503 when the database is out of reach. Then sign in, file a ticket with a photo, and turn on notifications on a phone.
 
 **Also needed before real customers:** nightly database backups with one tested restore (`pg_dump` 18 or newer), a copy of the photos, an alert when the site is down, and the open items in `PRODUCTION.md`.
+
+## Dev site (Vercel, `dev` branch only)
+
+Nothing here concerns the live server. A push to `dev` runs `.github/workflows/dev.yml` in that repository: checks first, then a deploy to Vercel (team KINKI). Web: https://nas-pixels-web-teal.vercel.app. API: https://nas-pixels-api.vercel.app.
+
+- **GitHub:** each repository needs the Actions secret `VERCEL_TOKEN`.
+- **Vercel, `nas-pixels-api`** (Root Directory `api`): `DATABASE_URL`, `DATABASE_URL_SYSTEM`, `JWT_SECRET`, `APP_URL` (the web address), `MAIL=log`, `NODE_OPTIONS=--experimental-require-module` and the four `R2_*` values of the dev bucket, whose CORS must allow the web address. `VAPID_*` is optional. Never the live database or bucket.
+- **Vercel, `nas-pixels-web`** (Root Directory empty): `JWT_SECRET` (the same value) and `API_URL` (the API address).
+- **Migrations are not automatic:** run `pnpm db:migrate` against the dev database before pushing code that needs them.
+- **Limits:** live updates can miss a browser (each copy of the API only knows its own), the daily clean-up does not run, and with `MAIL=log` emails go to the Vercel log, temporary passwords included.

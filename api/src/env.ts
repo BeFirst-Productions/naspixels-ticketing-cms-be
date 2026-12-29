@@ -20,7 +20,7 @@ const need = (k: string) => {
   return v;
 };
 
-// the app from environment variables (src/server.ts)
+// the app from environment variables (src/server.ts; index.ts on Vercel, for the dev site)
 export async function appFromEnv() {
   const jwtSecret = need("JWT_SECRET");
   if (jwtSecret.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");

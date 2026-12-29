@@ -5,3 +5,6 @@ node_modules/
 .DS_Store
 db/.pglite/
 api/.files/
+.vercel
+# built on Vercel from api/index.ts (vercel-build)
+api/app.mjs

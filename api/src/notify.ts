@@ -8,6 +8,7 @@ import { and, count, eq, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { customers, notifications, pushSubscriptions, showrooms, tickets, users, type Db, type Tx } from "@nas/db";
 import type { Push } from "./push.ts";
+import { waitUntil } from "@vercel/functions";
 
 // kind: a key of RULES; anything else tells nobody. formerTechnicianId: who lost the job ("unassigned" only)
 export type TicketEvent = { ticketId: string; kind: string; note: string | null; formerTechnicianId?: string };
@@ -155,6 +156,8 @@ export function notifier({ sys, push, log }: { sys: Db; push?: Push; log: { erro
 
   const track = (p: Promise<void>) => {
     const q = p.catch((err) => log.error({ err }, "notifications failed"));
+    // the dev site on Vercel freezes a function once its response is sent; this keeps it running until the alerts are out (no-op elsewhere)
+    waitUntil(q);
     pending.add(q);
     void q.finally(() => pending.delete(q));
   };
